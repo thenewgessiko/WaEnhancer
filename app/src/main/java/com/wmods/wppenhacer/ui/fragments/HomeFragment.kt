@@ -32,6 +32,7 @@ import com.wmods.wppenhacer.databinding.DialogDiagnosticsLogBinding
 import com.wmods.wppenhacer.databinding.FragmentHomeBinding
 import com.wmods.wppenhacer.ui.fragments.base.BaseFragment
 import com.wmods.wppenhacer.utils.FilePicker
+import com.wmods.wppenhacer.utils.FrameworkDetector
 import com.wmods.wppenhacer.utils.RootDiagnostics
 import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -374,13 +375,17 @@ class HomeFragment : BaseFragment() {
             binding.statusTitle.setText(R.string.module_enabled)
             binding.statusSummary.text =
                 String.format(getString(R.string.version_s), BuildConfig.VERSION_NAME)
+            FrameworkDetector.executorSummary()?.let { framework ->
+                binding.statusSummary.append("\n$framework")
+            }
             binding.statusSummary.visibility = View.VISIBLE
             binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_success)
         } else {
             binding.statusIcon.setImageResource(R.drawable.ic_round_error_outline_24)
             binding.statusTitle.setText(R.string.module_disabled)
             binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
-            binding.statusSummary.visibility = View.GONE
+            binding.statusSummary.text = "Framework service not connected"
+            binding.statusSummary.visibility = View.VISIBLE
         }
     }
 
@@ -446,9 +451,11 @@ class HomeFragment : BaseFragment() {
             return
         }
 
+        val patch = FrameworkDetector.patchSummary(context, packageName)
         val version = packageInfo.versionName
         if (version.isNullOrBlank()) {
             summary.setText(R.string.app_installed_version_unknown)
+            patch?.let { summary.append("\n$it") }
             icon.setImageResource(R.drawable.ic_round_warning_24)
             return
         }
@@ -458,6 +465,7 @@ class HomeFragment : BaseFragment() {
             if (supported) R.string.app_version_s_supported else R.string.app_version_s_unsupported,
             version
         )
+        patch?.let { summary.append("\n$it") }
         icon.setImageResource(
             if (supported) R.drawable.ic_round_check_circle_24 else R.drawable.ic_round_warning_24
         )
