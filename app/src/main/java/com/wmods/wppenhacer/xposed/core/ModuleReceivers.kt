@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.wmods.wppenhacer.BuildConfig
 import com.wmods.wppenhacer.R
+import com.wmods.wppenhacer.utils.IntegratedPause
 import com.wmods.wppenhacer.xposed.utils.Utils
 
 internal object ModuleReceivers {
@@ -30,7 +31,19 @@ internal object ModuleReceivers {
     }
 
     // Separate diagnostic reply: registered only after the feature-loading stage returns.
-    fun registerRuntimeStatus(app: Application) {
+    fun registerPaused(app: Application) {
+        // No WppCore, resource-dependent toast, or feature initialization in this path.
+        register(app, ACTION_RESTART) { context, intent ->
+            if (context.packageName == intent.getStringExtra("PKG")) {
+                runCatching { Utils.doRestart(context) }
+            }
+        }
+        register(app, ACTION_CHECK_WPP) { context, _ -> sendEnabledBroadcast(context) }
+        registerRuntimeStatus(app, paused = true)
+        sendEnabledBroadcast(app)
+    }
+
+    fun registerRuntimeStatus(app: Application, paused: Boolean = false) {
         register(app, "${BuildConfig.APPLICATION_ID}.CHECK_RUNTIME") { context, request ->
             val nonce = request.getStringExtra("NONCE") ?: return@register
             if (nonce.length != 36) return@register
@@ -39,6 +52,8 @@ internal object ModuleReceivers {
                 putExtra("NONCE", nonce)
                 putExtra("PKG", context.packageName)
                 putExtra("MODULE_VERSION", BuildConfig.VERSION_NAME)
+                putExtra("PAUSED", paused)
+                putExtra("PAUSE_SOURCE", IntegratedPause.decisionSource)
                 runCatching {
                     val executor = com.highcapable.yukihookapi.YukiHook.Status.Executor
                     if (executor.name.contains("LSPatch", ignoreCase = true) && executor.apiVersion > 0) {

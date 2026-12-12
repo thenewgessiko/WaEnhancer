@@ -681,4 +681,12 @@
     <string name="wae_dev_integrated_waiting">Integrated module not confirmed</string>
     <string name="wae_dev_integrated_waiting_summary">Open the patched WhatsApp with the current module embedded.</string>
     <string name="wae_dev_integrated_mismatch">Integrated module version differs</string>
+    <string name="wae_dev_pause_whatsapp">Pause module — WhatsApp</string>
+    <string name="wae_dev_pause_business">Pause module — WhatsApp Business</string>
+    <string name="wae_dev_pause_restart_summary">Restart WhatsApp to apply the pause or resume request. Settings are kept.</string>
+    <string name="wae_dev_pause_save_failed">Could not save pause request.</string>
+    <string name="wae_dev_pause_pending">Restart required to apply module state</string>
+    <string name="wae_dev_module_paused">Module paused</string>
+    <string name="wae_dev_partial_pause">Some integrated modules are paused</string>
+    <string name="wae_dev_pause_unverified">Pause settings source not confirmed</string>
 </resources>

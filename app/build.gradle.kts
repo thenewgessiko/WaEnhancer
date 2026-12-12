@@ -41,13 +41,20 @@ android {
         //noinspection OldTargetApi
         targetSdk = 34
         versionCode = 170
-        versionName = "1.7.0-dev.3 ($gitHash)"
+        versionName = "1.7.0-dev.4 ($gitHash)"
         multiDexEnabled = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         signingConfigs.create("config") {
             val androidStoreFile = project.findProperty("androidStoreFile") as String?
+            if (project.findProperty("waeRequireSigning") == "true") {
+                require(!androidStoreFile.isNullOrBlank()) { "Permanent signing key is required" }
+                require(rootProject.file(androidStoreFile!!).isFile) { "Permanent signing key file is missing" }
+                for (property in listOf("androidStorePassword", "androidKeyAlias", "androidKeyPassword")) {
+                    require(!project.findProperty(property)?.toString().isNullOrBlank()) { "Missing signing property: $property" }
+                }
+            }
             if (!androidStoreFile.isNullOrEmpty()) {
                 storeFile = rootProject.file(androidStoreFile)
                 storePassword = project.property("androidStorePassword") as String

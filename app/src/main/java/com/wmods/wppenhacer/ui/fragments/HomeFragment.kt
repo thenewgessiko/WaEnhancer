@@ -34,6 +34,7 @@ import com.wmods.wppenhacer.databinding.FragmentHomeBinding
 import com.wmods.wppenhacer.ui.fragments.base.BaseFragment
 import com.wmods.wppenhacer.utils.FilePicker
 import com.wmods.wppenhacer.utils.FrameworkDetector
+import com.wmods.wppenhacer.utils.IntegratedPause
 import com.wmods.wppenhacer.utils.RootDiagnostics
 import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -59,7 +60,10 @@ class HomeFragment : BaseFragment() {
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
 
-    private data class RuntimeReply(val version: String, val framework: String?, val receivedAt: Long)
+    private data class RuntimeReply(
+        val version: String, val framework: String?, val receivedAt: Long,
+        val paused: Boolean?, val pauseSource: String?
+    )
     private val runtimeHandler = Handler(Looper.getMainLooper())
     private val runtimeReplies = mutableMapOf<String, RuntimeReply>()
     private var integratedTargets = emptySet<String>()
@@ -73,7 +77,11 @@ class HomeFragment : BaseFragment() {
             val pkg = intent.getStringExtra("PKG") ?: return
             if (pkg !in integratedTargets) return
             val version = intent.getStringExtra("MODULE_VERSION")?.takeIf { it.isNotBlank() } ?: return
-            runtimeReplies[pkg] = RuntimeReply(version, intent.getStringExtra("FRAMEWORK"), android.os.SystemClock.elapsedRealtime())
+            runtimeReplies[pkg] = RuntimeReply(
+                version, intent.getStringExtra("FRAMEWORK"), android.os.SystemClock.elapsedRealtime(),
+                if (intent.hasExtra("PAUSED")) intent.getBooleanExtra("PAUSED", false) else null,
+                intent.getStringExtra("PAUSE_SOURCE")
+            )
             updateModuleStatus()
         }
     }
@@ -105,6 +113,7 @@ class HomeFragment : BaseFragment() {
         integratedTargets = candidates.filter {
             FrameworkDetector.patchSummary(ctx, it) == "LSPatch - Integrated Mode (APK)"
         }.toSet()
+        refreshPauseControls(ctx)
         if (integratedTargets.isEmpty()) return
         runCatching {
             ContextCompat.registerReceiver(ctx, runtimeReceiver,
@@ -113,6 +122,30 @@ class HomeFragment : BaseFragment() {
             runtimeReceiverContext = ctx
             runtimeHandler.post(runtimePoller)
         }
+    }
+
+    private fun refreshPauseControls(context: Context) {
+        val b = _binding ?: return
+        b.integratedPausePanel.visibility = if (integratedTargets.isEmpty()) View.GONE else View.VISIBLE
+        fun configure(toggle: android.widget.CompoundButton, pkg: String) {
+            toggle.setOnCheckedChangeListener(null)
+            val visible = pkg in integratedTargets
+            toggle.visibility = if (visible) View.VISIBLE else View.GONE
+            if (!visible) return
+            toggle.isChecked = IntegratedPause.desired(context, pkg)
+            toggle.setOnCheckedChangeListener { _, requested ->
+                if (pkg !in integratedTargets) return@setOnCheckedChangeListener
+                if (!IntegratedPause.setDesired(context, pkg, requested)) {
+                    refreshPauseControls(context)
+                    Toast.makeText(context, R.string.wae_dev_pause_save_failed, Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                updateModuleStatus()
+                Toast.makeText(context, R.string.wae_dev_pause_restart_summary, Toast.LENGTH_LONG).show()
+            }
+        }
+        configure(b.pauseWhatsapp, FeatureLoader.PACKAGE_WPP)
+        configure(b.pauseBusiness, FeatureLoader.PACKAGE_BUSINESS)
     }
 
     private fun stopIntegratedProbe() {
@@ -449,14 +482,39 @@ class HomeFragment : BaseFragment() {
         runtimeReplies.entries.removeAll { now - it.value.receivedAt > 12_000L }
         val confirmed = runtimeReplies.filterKeys { it in integratedTargets }
         if (confirmed.isNotEmpty()) {
-            val mismatch = confirmed.values.any { it.version != BuildConfig.VERSION_NAME }
-            binding.statusTitle.setText(if (mismatch) R.string.wae_dev_integrated_mismatch else R.string.module_enabled)
-            binding.statusIcon.setImageResource(if (mismatch) R.drawable.ic_round_warning_24 else R.drawable.ic_round_check_circle_24)
-            binding.status.getChildAt(0).setBackgroundResource(if (mismatch) R.drawable.gradient_warning else R.drawable.gradient_success)
+            val mismatch = confirmed.values.any { it.version != BuildConfig.VERSION_NAME || it.paused == null }
+            val pending = confirmed.any { (pkg, reply) ->
+                reply.paused != null && reply.paused != IntegratedPause.desired(requireContext(), pkg)
+            }
+            val allPaused = confirmed.size == integratedTargets.size && confirmed.values.all { it.paused == true }
+            val anyPaused = confirmed.values.any { it.paused == true }
+            val incomplete = confirmed.size < integratedTargets.size
+            val uncertain = confirmed.values.any { it.pauseSource != "provider" }
+            val warning = mismatch || pending || anyPaused || incomplete || uncertain
+            binding.statusTitle.setText(when {
+                mismatch -> R.string.wae_dev_integrated_mismatch
+                pending -> R.string.wae_dev_pause_pending
+                incomplete -> R.string.wae_dev_integrated_waiting
+                allPaused -> R.string.wae_dev_module_paused
+                anyPaused -> R.string.wae_dev_partial_pause
+                uncertain -> R.string.wae_dev_pause_unverified
+                else -> R.string.module_enabled
+            })
+            binding.statusIcon.setImageResource(if (warning) R.drawable.ic_round_warning_24 else R.drawable.ic_round_check_circle_24)
+            binding.status.getChildAt(0).setBackgroundResource(if (warning) R.drawable.gradient_warning else R.drawable.gradient_success)
             binding.statusSummary.text = getString(R.string.wae_dev_integrated_confirmed)
             confirmed.forEach { (pkg, reply) ->
                 val name = if (pkg == FeatureLoader.PACKAGE_WPP) "WhatsApp" else "WhatsApp Business"
                 binding.statusSummary.append("\n$name: ${reply.version}")
+                val state = when (reply.paused) {
+                    true -> R.string.wae_dev_module_paused
+                    false -> R.string.module_enabled
+                    null -> R.string.wae_dev_integrated_waiting
+                }
+                binding.statusSummary.append("\n${getString(state)}")
+                if (reply.pauseSource != "provider") {
+                    binding.statusSummary.append("\n${getString(R.string.wae_dev_pause_unverified)}")
+                }
                 reply.framework?.takeIf { it.isNotBlank() }?.let { binding.statusSummary.append("\n$it") }
             }
             binding.statusSummary.visibility = View.VISIBLE

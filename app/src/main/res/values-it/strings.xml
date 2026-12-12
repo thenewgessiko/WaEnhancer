@@ -672,4 +672,12 @@
     <string name="wae_dev_integrated_waiting">Modulo integrato non confermato</string>
     <string name="wae_dev_integrated_waiting_summary">Apri WhatsApp patchato con la versione attuale del modulo integrata.</string>
     <string name="wae_dev_integrated_mismatch">Versione del modulo integrato differente</string>
+    <string name="wae_dev_pause_whatsapp">Metti in pausa il modulo — WhatsApp</string>
+    <string name="wae_dev_pause_business">Metti in pausa il modulo — WhatsApp Business</string>
+    <string name="wae_dev_pause_restart_summary">Riavvia WhatsApp per applicare la pausa o la riattivazione. Le impostazioni vengono conservate.</string>
+    <string name="wae_dev_pause_save_failed">Impossibile salvare la richiesta di pausa.</string>
+    <string name="wae_dev_pause_pending">Riavvio necessario per applicare lo stato del modulo</string>
+    <string name="wae_dev_module_paused">Modulo in pausa</string>
+    <string name="wae_dev_partial_pause">Alcuni moduli integrati sono in pausa</string>
+    <string name="wae_dev_pause_unverified">Sorgente delle impostazioni di pausa non confermata</string>
 </resources>

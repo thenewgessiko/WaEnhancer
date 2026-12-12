@@ -16,11 +16,13 @@ import com.highcapable.yukihookapi.hook.entity.YukiBaseHooker
 import com.highcapable.yukihookapi.hook.factory.injectModuleResources
 import com.highcapable.yukihookapi.hook.log.YLog
 import com.wmods.wppenhacer.BuildConfig
+import com.wmods.wppenhacer.utils.IntegratedPause
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-class GlobalResourceHooker : YukiBaseHooker() {
+class GlobalResourceHooker(private val integrated: Boolean = false) : YukiBaseHooker() {
+    private fun allowed(): Boolean = !integrated || IntegratedPause.hostAllowsResources()
 
     companion object {
         private const val COPIED_APK_NAME = "wae_module.apk"
@@ -108,6 +110,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
         val resourcesImplClass = "android.content.res.ResourcesImpl".toClass()
         resourcesImplClass.resolve().constructor {}.hookAll {
             after {
+                if (!allowed()) return@after
                 val assetManager = args.firstOrNull { it is AssetManager } as? AssetManager
                     ?: assetsOf(resourcesImplClass, instance)
                 if (assetManager != null) {
@@ -120,6 +123,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
 
         "android.content.res.Resources".toClass().resolve().constructor {}.hookAll {
             after {
+                if (!allowed()) return@after
                 var assetManager: AssetManager? = null
                 for (arg in args) {
                     if (arg is AssetManager) {
@@ -138,6 +142,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "getResources"
             }.hook {
                 after {
+                    if (!allowed()) return@after
                     (result as? Resources)?.injectModuleResources()
                 }
             }
@@ -148,6 +153,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "createResources"
             }?.hook {
                 after {
+                    if (!allowed()) return@after
                     (result as? Resources)?.injectModuleResources()
                 }
             }
@@ -155,6 +161,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "setResources"
             }?.hook {
                 after {
+                    if (!allowed()) return@after
                     (args[0] as? Resources)?.injectModuleResources()
                 }
             }
@@ -162,6 +169,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "createApplicationContext"
             }?.hook {
                 after {
+                    if (!allowed()) return@after
                     (result as? Context)?.injectModuleResources()
                 }
             }
@@ -169,6 +177,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "createConfigurationContext"
             }?.hook {
                 after {
+                    if (!allowed()) return@after
                     (result as? Context)?.injectModuleResources()
                 }
             }
@@ -176,6 +185,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "createDisplayContext"
             }?.hook {
                 after {
+                    if (!allowed()) return@after
                     (result as? Context)?.injectModuleResources()
                 }
             }
@@ -183,6 +193,7 @@ class GlobalResourceHooker : YukiBaseHooker() {
                 name = "createActivityContext"
             }?.hook {
                 after {
+                    if (!allowed()) return@after
                     (result as? Context)?.injectModuleResources()
                 }
             }
