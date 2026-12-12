@@ -1,6 +1,7 @@
 package com.wmods.wppenhacer
 
 import android.app.Activity
+import com.wmods.wppenhacer.utils.ReleaseVersion
 import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.core.components.AlertDialogWpp
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -17,7 +18,7 @@ class UpdateChecker(private val mActivity: Activity) : Runnable {
     companion object {
         private const val LATEST_RELEASE_API =
             "https://api.github.com/repos/thenewgessiko/WaEnhancer/releases/latest"
-        private const val TELEGRAM_UPDATE_URL = "https://github.com/thenewgessiko/WaEnhancer/releases"
+        private const val FORK_RELEASES_URL = "https://github.com/thenewgessiko/WaEnhancer/releases"
 
         private val httpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -47,22 +48,15 @@ class UpdateChecker(private val mActivity: Activity) : Runnable {
 
                 if (tagName.isBlank()) return
 
-                hash = tagName.split("-").getOrNull(1)?.trim().orEmpty()
+                hash = tagName
                 changelog = release.optString("body", "No changelog available.").trim()
                 publishedAt = release.optString("published_at", "")
             }
 
             if (hash.isBlank()) return
 
-            val packageInfo = try {
-                mActivity.packageManager.getPackageInfo(BuildConfig.APPLICATION_ID, 0)
-            } catch (e: Exception) {
-                YukiLog.log(e)
-                return
-            }
-
-            val isNewVersion =
-                !packageInfo.versionName!!.lowercase().contains(hash.lowercase().trim())
+            // Use the executing module's version, not the separately installed companion APK.
+            val isNewVersion = ReleaseVersion.isNewer(hash, BuildConfig.VERSION_NAME)
             val isIgnored = WppCore.getPrivString("ignored_version", "") == hash
 
             if (isNewVersion && !isIgnored) {
@@ -97,7 +91,7 @@ class UpdateChecker(private val mActivity: Activity) : Runnable {
                 dialog.dismiss()
             }
             dialog.setPositiveButton("Update Now") { dialog, _ ->
-                Utils.openLink(mActivity, TELEGRAM_UPDATE_URL)
+                Utils.openLink(mActivity, FORK_RELEASES_URL)
                 dialog.dismiss()
             }
             dialog.show()
