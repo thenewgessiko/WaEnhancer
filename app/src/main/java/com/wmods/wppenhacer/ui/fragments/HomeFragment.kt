@@ -27,6 +27,7 @@ import com.highcapable.yukihookapi.YukiHook
 import com.wmods.wppenhacer.App
 import com.wmods.wppenhacer.BuildConfig
 import com.wmods.wppenhacer.R
+import com.wmods.wppenhacer.RemotePreferencesSync
 import com.wmods.wppenhacer.adapter.LogLineAdapter
 import com.wmods.wppenhacer.databinding.DialogDiagnosticsLogBinding
 import com.wmods.wppenhacer.databinding.FragmentHomeBinding
@@ -127,7 +128,7 @@ class HomeFragment : BaseFragment() {
 
         binding.updateCard.setOnClickListener { view ->
             animateClick(view)
-            Utils.openLink(requireActivity(), "https://t.me/waenhancher")
+            Utils.openLink(requireActivity(), "https://github.com/thenewgessiko/WaEnhancer/releases")
         }
 
         binding.diagBtn.setOnClickListener { view ->
@@ -180,7 +181,9 @@ class HomeFragment : BaseFragment() {
     override fun onResume() {
         super.onResume()
         setDisplayHomeAsUpEnabled(false)
+        updateModuleStatus()
         updatePackageStatuses(requireContext())
+        activity?.let { checkWpp(it) }
     }
 
     private fun receiverBroadcastBusiness(context: Context, intent: Intent) {
@@ -384,7 +387,7 @@ class HomeFragment : BaseFragment() {
             binding.statusIcon.setImageResource(R.drawable.ic_round_error_outline_24)
             binding.statusTitle.setText(R.string.module_disabled)
             binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
-            binding.statusSummary.text = "Framework service not connected"
+            binding.statusSummary.setText(R.string.wae_dev_framework_disconnected)
             binding.statusSummary.visibility = View.VISIBLE
         }
     }
@@ -494,7 +497,7 @@ class HomeFragment : BaseFragment() {
 
     private fun disableBusiness() {
         binding.statusIcon3.setImageResource(R.drawable.ic_round_error_outline_24)
-        binding.statusTitle3.setText(R.string.business_is_not_running_or_has_not_been_activated_in_lsposed)
+        binding.statusTitle3.setText(R.string.wae_dev_business_waiting)
         binding.status3.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
         binding.statusSummary3.visibility = View.GONE
         binding.rebootBtn2.visibility = View.GONE
@@ -502,7 +505,7 @@ class HomeFragment : BaseFragment() {
 
     private fun disableWpp() {
         binding.statusIcon2.setImageResource(R.drawable.ic_round_error_outline_24)
-        binding.statusTitle2.setText(R.string.whatsapp_is_not_running_or_has_not_been_activated_in_lsposed)
+        binding.statusTitle2.setText(R.string.wae_dev_whatsapp_waiting)
         binding.status2.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
         binding.statusSummary1.visibility = View.GONE
         binding.rebootBtn.visibility = View.GONE
@@ -525,10 +528,14 @@ class HomeFragment : BaseFragment() {
                     .build()
 
                 val request = Request.Builder()
-                    .url("https://api.github.com/repos/Waenhancer-Dev/WaEnhancer/releases/latest")
+                    .url("https://api.github.com/repos/thenewgessiko/WaEnhancer/releases/latest")
                     .build()
 
                 client.newCall(request).execute().use { response ->
+                    if (response.code == 404) {
+                        updateCardState(success = true, isUpToDate = false, newVersion = null, noRelease = true)
+                        return@use
+                    }
                     if (!response.isSuccessful) {
                         updateCardState(success = false, isUpToDate = false, newVersion = null)
                         return@use
@@ -566,12 +573,18 @@ class HomeFragment : BaseFragment() {
     private suspend fun updateCardState(
         success: Boolean,
         isUpToDate: Boolean,
-        newVersion: String?
+        newVersion: String?,
+        noRelease: Boolean = false
     ) {
         withContext(Dispatchers.Main) {
             if (_binding == null || !isAdded) return@withContext
 
-            if (!success) {
+            if (noRelease) {
+                binding.updateIcon.setImageResource(R.drawable.ic_round_check_circle_24)
+                binding.updateTitle.setText(R.string.wae_dev_no_release)
+                binding.updateSummary.setText(R.string.wae_dev_no_release_summary)
+                binding.updateCard.getChildAt(0).setBackgroundResource(R.drawable.gradient_success)
+            } else if (!success) {
                 binding.updateIcon.setImageResource(R.drawable.ic_round_error_outline_24)
                 binding.updateTitle.setText(R.string.update_check_failed)
                 binding.updateSummary.setText(R.string.update_check_failed_summary)
@@ -613,7 +626,17 @@ class HomeFragment : BaseFragment() {
 
         val hmaBlockMessage = getString(R.string.diag_hma_disable)
         val denylistBlockMessage = getString(R.string.diag_denylist_disable)
-        RootDiagnostics.runDiagnostics(context, { entry ->
+        val executorInfo = FrameworkDetector.executorSummary()
+        val patchInfo = listOf(FeatureLoader.PACKAGE_WPP, FeatureLoader.PACKAGE_BUSINESS)
+            .mapNotNull { pkg -> FrameworkDetector.patchSummary(context, pkg)?.let { "$pkg: $it" } }
+        val isLspatch = executorInfo?.contains("LSPatch", ignoreCase = true) == true || patchInfo.isNotEmpty()
+        if (isLspatch) {
+            queue.add(RootDiagnostics.LogEntry(getString(R.string.wae_dev_diag_lspatch)))
+            queue.add(RootDiagnostics.LogEntry(executorInfo ?: getString(R.string.wae_dev_framework_disconnected)))
+            patchInfo.forEach { queue.add(RootDiagnostics.LogEntry(it)) }
+            queue.add(RootDiagnostics.LogEntry(RemotePreferencesSync.diagnosticSummary()))
+            finished.set(true)
+        } else RootDiagnostics.runDiagnostics(context, { entry ->
             if (!isAdded) return@runDiagnostics
             queue.add(entry)
             if (entry.message == hmaBlockMessage) {

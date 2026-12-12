@@ -35,6 +35,7 @@ class RemotePreferencesSync(context: Context) {
         localPreferences.registerOnSharedPreferenceChangeListener(preferenceListener)
         YukiHook.Status.observeFrameworkService { available ->
             serviceAvailable = available
+            diagnosticServiceAvailable = available
             if (available) enqueue(::syncAll)
         }
     }
@@ -63,7 +64,12 @@ class RemotePreferencesSync(context: Context) {
 
     private fun enqueue(task: () -> Unit) {
         executor.execute {
-            runCatching(task).onFailure { error ->
+            runCatching(task).onSuccess {
+                successfulSyncs.incrementAndGet()
+                lastSyncResult = "success"
+            }.onFailure { error ->
+                failedSyncs.incrementAndGet()
+                lastSyncResult = "failed (${error.javaClass.simpleName})"
                 Log.e(TAG, "Failed to mirror preferences to LibXposed", error)
             }
             // The hooked app caches a snapshot; refresh it once the remote store holds the new values.
@@ -86,7 +92,16 @@ class RemotePreferencesSync(context: Context) {
         }
     }
 
-    private companion object {
+    companion object {
+        @Volatile private var diagnosticServiceAvailable = false
+        @Volatile private var lastSyncResult = "not attempted"
+        private val successfulSyncs = java.util.concurrent.atomic.AtomicInteger(0)
+        private val failedSyncs = java.util.concurrent.atomic.AtomicInteger(0)
+
+        fun diagnosticSummary(): String =
+            "Remote preferences: service=$diagnosticServiceAvailable, " +
+                "success=${successfulSyncs.get()}, failure=${failedSyncs.get()}, last=$lastSyncResult"
+
         const val TAG = "WAE-RemotePrefs"
         const val PREFERENCES_NAME = BuildConfig.APPLICATION_ID + "_preferences"
     }

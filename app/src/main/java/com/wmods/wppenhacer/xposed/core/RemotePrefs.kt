@@ -40,7 +40,16 @@ class RemotePrefs(
         return loaded
     }
 
-    private fun load(): Map<String, Any?>? = loadRemote() ?: loadProvider()
+    private fun load(): Map<String, Any?>? {
+        loadRemote()?.let {
+            android.util.Log.d("WAE-RemotePrefs", "Host preference source: LibXposed; count=${it.size}")
+            return it
+        }
+        val result = loadProvider()
+        android.util.Log.d("WAE-RemotePrefs", if (result == null)
+            "Host preference source unavailable" else "Host preference source: provider; count=${result.size}")
+        return result
+    }
 
     // libxposed remote store, filled by RemotePreferencesSync; empty until the module app syncs.
     private fun loadRemote(): Map<String, Any?>? = runCatching { remote?.all() }
