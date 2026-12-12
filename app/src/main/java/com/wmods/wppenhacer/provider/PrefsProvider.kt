@@ -6,23 +6,14 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import androidx.preference.PreferenceManager
-import com.wmods.wppenhacer.utils.IntegratedPause
 
 class PrefsProvider : ContentProvider() {
 
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        val context = context ?: return null
-        if (method == IntegratedPause.METHOD_GET_PAUSE) {
-            // Read-only, only the matching host may ask for its own pause state.
-            val pkg = arg ?: return null
-            if (!IntegratedPause.isTarget(pkg) || callingPackage != pkg) return null
-            return Bundle().apply {
-                putBoolean(IntegratedPause.KEY_PAUSED, IntegratedPause.desired(context, pkg))
-            }
-        }
         if (method != METHOD_GET_ALL) return null
+        val context = context ?: return null
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
 
         val values = Bundle()

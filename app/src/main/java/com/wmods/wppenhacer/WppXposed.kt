@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.app.Instrumentation
 import android.content.ContextWrapper
-import android.content.Context
 import android.view.Window
 import android.view.WindowManager
 import com.highcapable.kavaref.KavaRef.Companion.resolve
@@ -17,9 +16,6 @@ import com.highcapable.yukihookapi.hook.factory.injectModuleResources
 import com.highcapable.yukihookapi.hook.log.YLog
 import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.highcapable.yukihookapi.hook.xposed.YukiHookXposedModule
-import com.wmods.wppenhacer.utils.FrameworkDetector
-import com.wmods.wppenhacer.utils.IntegratedPause
-import com.wmods.wppenhacer.xposed.core.ModuleReceivers
 import com.wmods.wppenhacer.xposed.AntiUpdater
 import com.wmods.wppenhacer.xposed.bridge.ScopeHook
 import com.wmods.wppenhacer.xposed.core.FeatureLoader
@@ -51,28 +47,9 @@ class WppXposed : YukiHookXposedModule {
         loadApp(FeatureLoader.PACKAGE_WPP, FeatureLoader.PACKAGE_BUSINESS) {
             if (packageName == FeatureLoader.PACKAGE_WPP && !App.isOriginalPackage) return@loadApp
 
-            val integrated = FrameworkDetector.isLSPatchHost(appInfo.sourceDir)
-            // Initialize the per-process gate after a base Context is available. The main
-            // Instrumentation hook also checks it, covering loaders that attach earlier.
-            if (integrated) {
-                runCatching {
-                    Application::class.resolve().method {
-                        name = "attach"
-                        parameters(Context::class)
-                    }.hookAll {
-                        after {
-                            val base = args[0] as? Context ?: return@after
-                            runCatching { IntegratedPause.prepareHost(base) }
-                                .onFailure { YLog.error("Integrated pause initialization failed", it) }
-                        }
-                    }
-                }.onFailure { YLog.error("Pause attach hook unavailable", it) }
-            }
             withProcess(mainProcessName) {
-                disableSecureFlag(this, integrated)
-                // Resource hooks are infrastructure, not feature activation. Their callbacks
-                // are gated while paused/pending so a running framework is not unloaded.
-                loadHooker(GlobalResourceHooker(integrated))
+                disableSecureFlag(this)
+                loadHooker(GlobalResourceHooker())
 
                 Instrumentation::class.resolve().method {
                     name = "callApplicationOnCreate"
@@ -80,12 +57,6 @@ class WppXposed : YukiHookXposedModule {
                 }.hookAll {
                     before {
                         val application = args[0] as Application
-                        if (integrated && runCatching { IntegratedPause.prepareHost(application) }
-                                .getOrElse { YLog.error("Integrated pause check failed", it); FrameworkDetector.installedPatchMode(application, application.packageName) == false }) {
-                            runCatching { ModuleReceivers.registerPaused(application) }
-                                .onFailure { YLog.error("Paused runtime registration failed", it) }
-                            return@before
-                        }
                         application.injectModuleResources()
                         loadHooker(FeatureLoader)
                         FeatureLoader.start(
@@ -98,7 +69,7 @@ class WppXposed : YukiHookXposedModule {
         }
     }
 
-    private fun disableSecureFlag(param: PackageParam, integrated: Boolean) {
+    private fun disableSecureFlag(param: PackageParam) {
         param.apply {
             Window::class.resolve().apply {
                 firstMethod {
@@ -106,7 +77,6 @@ class WppXposed : YukiHookXposedModule {
                     parameters(Int::class, Int::class)
                 }.hook {
                     before {
-                        if (integrated && !IntegratedPause.hostAllowsHooks()) return@before
                         args[0] = (args[0] as Int) and WindowManager.LayoutParams.FLAG_SECURE.inv()
                         args[1] = (args[1] as Int) and WindowManager.LayoutParams.FLAG_SECURE.inv()
                     }
@@ -117,7 +87,6 @@ class WppXposed : YukiHookXposedModule {
                     parameters(Int::class)
                 }.hook {
                     before {
-                        if (integrated && !IntegratedPause.hostAllowsHooks()) return@before
                         val newFlags =
                             (args[0] as Int) and WindowManager.LayoutParams.FLAG_SECURE.inv()
                         args[0] = newFlags
