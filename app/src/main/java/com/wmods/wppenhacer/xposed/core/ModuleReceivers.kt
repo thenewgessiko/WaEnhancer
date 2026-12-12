@@ -29,6 +29,27 @@ internal object ModuleReceivers {
         register(app, ACTION_PREFS_CHANGED) { _, _ -> RemotePrefs.instance?.invalidate() }
     }
 
+    // Separate diagnostic reply: registered only after the feature-loading stage returns.
+    fun registerRuntimeStatus(app: Application) {
+        register(app, "${BuildConfig.APPLICATION_ID}.CHECK_RUNTIME") { context, request ->
+            val nonce = request.getStringExtra("NONCE") ?: return@register
+            if (nonce.length != 36) return@register
+            val reply = Intent("${BuildConfig.APPLICATION_ID}.RUNTIME_STATUS").apply {
+                setPackage(BuildConfig.APPLICATION_ID)
+                putExtra("NONCE", nonce)
+                putExtra("PKG", context.packageName)
+                putExtra("MODULE_VERSION", BuildConfig.VERSION_NAME)
+                runCatching {
+                    val executor = com.highcapable.yukihookapi.YukiHook.Status.Executor
+                    if (executor.name.contains("LSPatch", ignoreCase = true) && executor.apiVersion > 0) {
+                        putExtra("FRAMEWORK", "${executor.name} ${executor.version} | API ${executor.apiVersion}")
+                    }
+                }
+            }
+            runCatching { context.sendBroadcast(reply) }
+        }
+    }
+
     fun sendEnabledBroadcast(context: Context) {
         try {
             val intent = Intent(ACTION_RECEIVER_WPP).apply {

@@ -677,4 +677,8 @@
     <string name="wae_dev_business_waiting">WhatsApp Business is not running or the module has not responded</string>
     <string name="wae_dev_framework_disconnected">Framework service not connected</string>
     <string name="wae_dev_diag_lspatch">LSPatch detected. Showing non-root diagnostics; root-only checks skipped.</string>
+    <string name="wae_dev_integrated_confirmed">LSPatch - Integrated Mode. Runtime response received.</string>
+    <string name="wae_dev_integrated_waiting">Integrated module not confirmed</string>
+    <string name="wae_dev_integrated_waiting_summary">Open the patched WhatsApp with the current module embedded.</string>
+    <string name="wae_dev_integrated_mismatch">Integrated module version differs</string>
 </resources>

@@ -59,6 +59,71 @@ class HomeFragment : BaseFragment() {
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
 
+    private data class RuntimeReply(val version: String, val framework: String?, val receivedAt: Long)
+    private val runtimeHandler = Handler(Looper.getMainLooper())
+    private val runtimeReplies = mutableMapOf<String, RuntimeReply>()
+    private var integratedTargets = emptySet<String>()
+    private var runtimeNonce: String? = null
+    private var runtimeReceiverContext: Context? = null
+    private val runtimeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (_binding == null || intent.action != "${BuildConfig.APPLICATION_ID}.RUNTIME_STATUS") return
+            val nonce = runtimeNonce ?: return
+            if (intent.getStringExtra("NONCE") != nonce) return
+            val pkg = intent.getStringExtra("PKG") ?: return
+            if (pkg !in integratedTargets) return
+            val version = intent.getStringExtra("MODULE_VERSION")?.takeIf { it.isNotBlank() } ?: return
+            runtimeReplies[pkg] = RuntimeReply(version, intent.getStringExtra("FRAMEWORK"), android.os.SystemClock.elapsedRealtime())
+            updateModuleStatus()
+        }
+    }
+    private val runtimePoller = object : Runnable {
+        override fun run() {
+            val ctx = runtimeReceiverContext ?: return
+            if (_binding == null) return
+            val nonce = java.util.UUID.randomUUID().toString()
+            runtimeNonce = nonce
+            integratedTargets.forEach { pkg ->
+                runCatching {
+                    ctx.sendBroadcast(Intent("${BuildConfig.APPLICATION_ID}.CHECK_RUNTIME").apply {
+                        setPackage(pkg)
+                        putExtra("NONCE", nonce)
+                    })
+                }
+            }
+            updateModuleStatus()
+            runtimeHandler.postDelayed(this, 5_000L)
+        }
+    }
+
+    private fun startIntegratedProbe() {
+        stopIntegratedProbe()
+        val ctx = context?.applicationContext ?: return
+        val candidates = if (App.isOriginalPackage) {
+            listOf(FeatureLoader.PACKAGE_WPP, FeatureLoader.PACKAGE_BUSINESS)
+        } else listOf(FeatureLoader.PACKAGE_BUSINESS)
+        integratedTargets = candidates.filter {
+            FrameworkDetector.patchSummary(ctx, it) == "LSPatch - Integrated Mode (APK)"
+        }.toSet()
+        if (integratedTargets.isEmpty()) return
+        runCatching {
+            ContextCompat.registerReceiver(ctx, runtimeReceiver,
+                IntentFilter("${BuildConfig.APPLICATION_ID}.RUNTIME_STATUS"), ContextCompat.RECEIVER_EXPORTED)
+        }.onSuccess {
+            runtimeReceiverContext = ctx
+            runtimeHandler.post(runtimePoller)
+        }
+    }
+
+    private fun stopIntegratedProbe() {
+        runtimeHandler.removeCallbacks(runtimePoller)
+        runtimeReceiverContext?.let { ctx -> runCatching { ctx.unregisterReceiver(runtimeReceiver) } }
+        runtimeReceiverContext = null
+        runtimeNonce = null
+        runtimeReplies.clear()
+        integratedTargets = emptySet()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -181,9 +246,15 @@ class HomeFragment : BaseFragment() {
     override fun onResume() {
         super.onResume()
         setDisplayHomeAsUpEnabled(false)
+        startIntegratedProbe()
         updateModuleStatus()
         updatePackageStatuses(requireContext())
         activity?.let { checkWpp(it) }
+    }
+
+    override fun onPause() {
+        stopIntegratedProbe()
+        super.onPause()
     }
 
     private fun receiverBroadcastBusiness(context: Context, intent: Intent) {
@@ -373,6 +444,24 @@ class HomeFragment : BaseFragment() {
     }
 
     private fun updateModuleStatus() {
+        if (_binding == null) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        runtimeReplies.entries.removeAll { now - it.value.receivedAt > 12_000L }
+        val confirmed = runtimeReplies.filterKeys { it in integratedTargets }
+        if (confirmed.isNotEmpty()) {
+            val mismatch = confirmed.values.any { it.version != BuildConfig.VERSION_NAME }
+            binding.statusTitle.setText(if (mismatch) R.string.wae_dev_integrated_mismatch else R.string.module_enabled)
+            binding.statusIcon.setImageResource(if (mismatch) R.drawable.ic_round_warning_24 else R.drawable.ic_round_check_circle_24)
+            binding.status.getChildAt(0).setBackgroundResource(if (mismatch) R.drawable.gradient_warning else R.drawable.gradient_success)
+            binding.statusSummary.text = getString(R.string.wae_dev_integrated_confirmed)
+            confirmed.forEach { (pkg, reply) ->
+                val name = if (pkg == FeatureLoader.PACKAGE_WPP) "WhatsApp" else "WhatsApp Business"
+                binding.statusSummary.append("\n$name: ${reply.version}")
+                reply.framework?.takeIf { it.isNotBlank() }?.let { binding.statusSummary.append("\n$it") }
+            }
+            binding.statusSummary.visibility = View.VISIBLE
+            return
+        }
         if (YukiHook.Status.isModuleActive) {
             binding.statusIcon.setImageResource(R.drawable.ic_round_check_circle_24)
             binding.statusTitle.setText(R.string.module_enabled)
@@ -383,6 +472,12 @@ class HomeFragment : BaseFragment() {
             }
             binding.statusSummary.visibility = View.VISIBLE
             binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_success)
+        } else if (integratedTargets.isNotEmpty()) {
+            binding.statusIcon.setImageResource(R.drawable.ic_round_warning_24)
+            binding.statusTitle.setText(R.string.wae_dev_integrated_waiting)
+            binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_warning)
+            binding.statusSummary.setText(R.string.wae_dev_integrated_waiting_summary)
+            binding.statusSummary.visibility = View.VISIBLE
         } else {
             binding.statusIcon.setImageResource(R.drawable.ic_round_error_outline_24)
             binding.statusTitle.setText(R.string.module_disabled)
@@ -748,6 +843,7 @@ class HomeFragment : BaseFragment() {
     }
 
     override fun onDestroyView() {
+        stopIntegratedProbe()
         super.onDestroyView()
         _binding = null
     }
