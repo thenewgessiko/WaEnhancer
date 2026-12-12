@@ -37,45 +37,11 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "tag=$VERSION-$SHA8" >> $GITHUB_OUTPUT
 
-      - name: Prepare permanent signing key
-        env:
-          KEY_STORE: ${{ secrets.KEY_STORE }}
-        run: |
-          set -euo pipefail
-          : "${KEY_STORE:?Missing KEY_STORE secret}"
-          umask 077
-          printf '%s' "$KEY_STORE" | base64 --decode > "$RUNNER_TEMP/waenhancer-signing.p12"
-          test -s "$RUNNER_TEMP/waenhancer-signing.p12"
-          echo "ORG_GRADLE_PROJECT_androidStoreFile=$RUNNER_TEMP/waenhancer-signing.p12" >> "$GITHUB_ENV"
-
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Build all variants
-        env:
-          ORG_GRADLE_PROJECT_androidStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_androidKeyPassword: ${{ secrets.KEY_PASSWORD }}
-          ORG_GRADLE_PROJECT_androidKeyAlias: ${{ secrets.ALIAS }}
-          ORG_GRADLE_PROJECT_waeRequireSigning: 'true'
         run: ./gradlew assembleWhatsappRelease assembleBusinessRelease
-
-      - name: Verify APK signing certificates
-        env:
-          ORG_GRADLE_PROJECT_androidStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_androidKeyAlias: ${{ secrets.ALIAS }}
-        run: |
-          set -euo pipefail
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          test -n "$signer"
-          expected=$(keytool -exportcert -keystore "$ORG_GRADLE_PROJECT_androidStoreFile" -alias "$ORG_GRADLE_PROJECT_androidKeyAlias" -storepass:env ORG_GRADLE_PROJECT_androidStorePassword | sha256sum | cut -d ' ' -f 1)
-          count=0
-          while IFS= read -r -d '' apk; do
-            actual=$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            test "$actual" = "$expected" || { echo "Unexpected certificate: $apk"; exit 1; }
-            echo "Verified certificate SHA-256: $actual ($apk)"
-            count=$((count+1))
-          done < <(find app/build/outputs/apk -type f -name '*.apk' -print0)
-          test "$count" -gt 0
 
       - name: Upload to GitHub release
         uses: softprops/action-gh-release@v3
