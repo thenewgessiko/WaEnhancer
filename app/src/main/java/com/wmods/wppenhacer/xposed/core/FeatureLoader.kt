@@ -114,6 +114,9 @@ object FeatureLoader : YukiBaseHooker() {
 
         initComponents(loader, pref)
         loadFeatures(loader, pref, versionName)
+        // Failure of the diagnostic receiver must never prevent normal module startup.
+        runCatching { ModuleReceivers.registerRuntimeStatus(application) }
+            .onFailure { YukiLog.log(it) }
         ModuleReceivers.sendEnabledBroadcast(application)
 
         YukiLog.log("Loaded Hooks in ${System.currentTimeMillis() - startTime}ms")

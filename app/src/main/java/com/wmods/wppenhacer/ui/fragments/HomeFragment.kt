@@ -27,11 +27,14 @@ import com.highcapable.yukihookapi.YukiHook
 import com.wmods.wppenhacer.App
 import com.wmods.wppenhacer.BuildConfig
 import com.wmods.wppenhacer.R
+import com.wmods.wppenhacer.RemotePreferencesSync
+import com.wmods.wppenhacer.utils.ReleaseVersion
 import com.wmods.wppenhacer.adapter.LogLineAdapter
 import com.wmods.wppenhacer.databinding.DialogDiagnosticsLogBinding
 import com.wmods.wppenhacer.databinding.FragmentHomeBinding
 import com.wmods.wppenhacer.ui.fragments.base.BaseFragment
 import com.wmods.wppenhacer.utils.FilePicker
+import com.wmods.wppenhacer.utils.FrameworkDetector
 import com.wmods.wppenhacer.utils.RootDiagnostics
 import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -57,22 +60,98 @@ class HomeFragment : BaseFragment() {
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        val intentFilter = IntentFilter("${BuildConfig.APPLICATION_ID}.RECEIVER_WPP")
-        ContextCompat.registerReceiver(requireContext(), object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                try {
-                    if (FeatureLoader.PACKAGE_WPP == intent.getStringExtra("PKG")) {
-                        receiverBroadcastWpp(context, intent)
-                    } else {
-                        receiverBroadcastBusiness(context, intent)
-                    }
-                } catch (_: Exception) {
+    private data class RuntimeReply(val version: String, val framework: String?, val receivedAt: Long)
+    private val runtimeHandler = Handler(Looper.getMainLooper())
+    private val runtimeReplies = mutableMapOf<String, RuntimeReply>()
+    private var integratedTargets = emptySet<String>()
+    private var runtimeNonce: String? = null
+    private var runtimeReceiverContext: Context? = null
+    private val runtimeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (_binding == null || intent.action != "${BuildConfig.APPLICATION_ID}.RUNTIME_STATUS") return
+            val nonce = runtimeNonce ?: return
+            if (intent.getStringExtra("NONCE") != nonce) return
+            val pkg = intent.getStringExtra("PKG") ?: return
+            if (pkg !in integratedTargets) return
+            val version = intent.getStringExtra("MODULE_VERSION")?.takeIf { it.isNotBlank() } ?: return
+            runtimeReplies[pkg] = RuntimeReply(version, intent.getStringExtra("FRAMEWORK"), android.os.SystemClock.elapsedRealtime())
+            updateModuleStatus()
+        }
+    }
+    private val runtimePoller = object : Runnable {
+        override fun run() {
+            val ctx = runtimeReceiverContext ?: return
+            if (_binding == null) return
+            val nonce = java.util.UUID.randomUUID().toString()
+            runtimeNonce = nonce
+            integratedTargets.forEach { pkg ->
+                runCatching {
+                    ctx.sendBroadcast(Intent("${BuildConfig.APPLICATION_ID}.CHECK_RUNTIME").apply {
+                        setPackage(pkg)
+                        putExtra("NONCE", nonce)
+                    })
                 }
             }
-        }, intentFilter, ContextCompat.RECEIVER_EXPORTED)
+            updateModuleStatus()
+            runtimeHandler.postDelayed(this, 5_000L)
+        }
+    }
+
+    private fun startIntegratedProbe() {
+        stopIntegratedProbe()
+        val ctx = context?.applicationContext ?: return
+        val candidates = if (App.isOriginalPackage) {
+            listOf(FeatureLoader.PACKAGE_WPP, FeatureLoader.PACKAGE_BUSINESS)
+        } else listOf(FeatureLoader.PACKAGE_BUSINESS)
+        integratedTargets = candidates.filter {
+            FrameworkDetector.patchSummary(ctx, it) == "LSPatch - Integrated Mode (APK)"
+        }.toSet()
+        if (integratedTargets.isEmpty()) return
+        runCatching {
+            ContextCompat.registerReceiver(ctx, runtimeReceiver,
+                IntentFilter("${BuildConfig.APPLICATION_ID}.RUNTIME_STATUS"), ContextCompat.RECEIVER_EXPORTED)
+        }.onSuccess {
+            runtimeReceiverContext = ctx
+            runtimeHandler.post(runtimePoller)
+        }
+    }
+
+    private fun stopIntegratedProbe() {
+        runtimeHandler.removeCallbacks(runtimePoller)
+        runtimeReceiverContext?.let { ctx -> runCatching { ctx.unregisterReceiver(runtimeReceiver) } }
+        runtimeReceiverContext = null
+        runtimeNonce = null
+        runtimeReplies.clear()
+        integratedTargets = emptySet()
+    }
+
+    private var statusReceiverContext: Context? = null
+    private val statusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (_binding == null || intent.action != "${BuildConfig.APPLICATION_ID}.RECEIVER_WPP") return
+            if (intent.getStringExtra("VERSION").isNullOrBlank()) return
+            when (intent.getStringExtra("PKG")) {
+                FeatureLoader.PACKAGE_WPP -> if (App.isOriginalPackage && isInstalled(FeatureLoader.PACKAGE_WPP)) {
+                    receiverBroadcastWpp(context, intent)
+                }
+                FeatureLoader.PACKAGE_BUSINESS -> if (isInstalled(FeatureLoader.PACKAGE_BUSINESS)) {
+                    receiverBroadcastBusiness(context, intent)
+                }
+            }
+        }
+    }
+
+    private fun registerStatusReceiver() {
+        if (statusReceiverContext != null) return
+        val ctx = requireContext().applicationContext
+        ContextCompat.registerReceiver(ctx, statusReceiver,
+            IntentFilter("${BuildConfig.APPLICATION_ID}.RECEIVER_WPP"), ContextCompat.RECEIVER_EXPORTED)
+        statusReceiverContext = ctx
+    }
+
+    private fun unregisterStatusReceiver() {
+        statusReceiverContext?.let { ctx -> runCatching { ctx.unregisterReceiver(statusReceiver) } }
+        statusReceiverContext = null
     }
 
     override fun onCreateView(
@@ -81,12 +160,6 @@ class HomeFragment : BaseFragment() {
         savedInstanceState: Bundle?
     ): View {
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
-
-        checkStateWpp(requireActivity())
-        // libxposed binds the framework service asynchronously, refresh once it connects.
-        YukiHook.Status.observeFrameworkService(viewLifecycleOwner.lifecycle) {
-            if (_binding != null) updateModuleStatus()
-        }
 
         binding.rebootBtn.setOnClickListener { view ->
             animateClick(view)
@@ -126,7 +199,7 @@ class HomeFragment : BaseFragment() {
 
         binding.updateCard.setOnClickListener { view ->
             animateClick(view)
-            Utils.openLink(requireActivity(), "https://t.me/waenhancher")
+            Utils.openLink(requireActivity(), "https://github.com/thenewgessiko/WaEnhancer/releases")
         }
 
         binding.diagBtn.setOnClickListener { view ->
@@ -134,10 +207,18 @@ class HomeFragment : BaseFragment() {
             showDiagnosticsDialog()
         }
 
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        registerStatusReceiver()
+        checkStateWpp(requireActivity())
+        YukiHook.Status.observeFrameworkService(viewLifecycleOwner.lifecycle) {
+            if (_binding != null) updateModuleStatus()
+        }
         checkForUpdates()
         startCardAnimations()
-
-        return binding.root
     }
 
     private fun startCardAnimations() {
@@ -179,11 +260,20 @@ class HomeFragment : BaseFragment() {
     override fun onResume() {
         super.onResume()
         setDisplayHomeAsUpEnabled(false)
+        startIntegratedProbe()
+        updateModuleStatus()
+        refreshHostCards()
         updatePackageStatuses(requireContext())
+        activity?.let { checkWpp(it) }
+    }
+
+    override fun onPause() {
+        stopIntegratedProbe()
+        super.onPause()
     }
 
     private fun receiverBroadcastBusiness(context: Context, intent: Intent) {
-        if (App.isOriginalPackage) binding.status3.visibility = View.VISIBLE
+        binding.status3.visibility = View.VISIBLE
         binding.statusTitle3.setText(R.string.business_in_background)
         val version = intent.getStringExtra("VERSION")
         val supportedList =
@@ -201,6 +291,7 @@ class HomeFragment : BaseFragment() {
     }
 
     private fun receiverBroadcastWpp(context: Context, intent: Intent) {
+        binding.status2.visibility = View.VISIBLE
         binding.statusTitle2.setText(R.string.whatsapp_in_background)
         val version = intent.getStringExtra("VERSION")
         val supportedList =
@@ -369,32 +460,53 @@ class HomeFragment : BaseFragment() {
     }
 
     private fun updateModuleStatus() {
+        if (_binding == null) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        runtimeReplies.entries.removeAll { now - it.value.receivedAt > 12_000L }
+        val confirmed = runtimeReplies.filterKeys { it in integratedTargets }
+        if (confirmed.isNotEmpty()) {
+            val mismatch = confirmed.values.any { it.version != BuildConfig.VERSION_NAME }
+            binding.statusTitle.setText(if (mismatch) R.string.wae_dev_integrated_mismatch else R.string.module_enabled)
+            binding.statusIcon.setImageResource(if (mismatch) R.drawable.ic_round_warning_24 else R.drawable.ic_round_check_circle_24)
+            binding.status.getChildAt(0).setBackgroundResource(if (mismatch) R.drawable.gradient_warning else R.drawable.gradient_success)
+            binding.statusSummary.text = getString(R.string.wae_dev_integrated_confirmed)
+            confirmed.forEach { (pkg, reply) ->
+                val name = if (pkg == FeatureLoader.PACKAGE_WPP) "WhatsApp" else "WhatsApp Business"
+                binding.statusSummary.append("\n$name: ${reply.version}")
+                reply.framework?.takeIf { it.isNotBlank() }?.let { binding.statusSummary.append("\n$it") }
+            }
+            binding.statusSummary.visibility = View.VISIBLE
+            return
+        }
         if (YukiHook.Status.isModuleActive) {
             binding.statusIcon.setImageResource(R.drawable.ic_round_check_circle_24)
             binding.statusTitle.setText(R.string.module_enabled)
             binding.statusSummary.text =
                 String.format(getString(R.string.version_s), BuildConfig.VERSION_NAME)
+            FrameworkDetector.executorSummary()?.let { framework ->
+                binding.statusSummary.append("\n$framework")
+            }
             binding.statusSummary.visibility = View.VISIBLE
             binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_success)
+        } else if (integratedTargets.isNotEmpty()) {
+            binding.statusIcon.setImageResource(R.drawable.ic_round_warning_24)
+            binding.statusTitle.setText(R.string.wae_dev_integrated_waiting)
+            binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_warning)
+            binding.statusSummary.setText(R.string.wae_dev_integrated_waiting_summary)
+            binding.statusSummary.visibility = View.VISIBLE
         } else {
             binding.statusIcon.setImageResource(R.drawable.ic_round_error_outline_24)
             binding.statusTitle.setText(R.string.module_disabled)
             binding.status.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
-            binding.statusSummary.visibility = View.GONE
+            binding.statusSummary.setText(R.string.wae_dev_framework_disconnected)
+            binding.statusSummary.visibility = View.VISIBLE
         }
     }
 
     private fun checkStateWpp(activity: FragmentActivity) {
         updateModuleStatus()
-        if (isInstalled(FeatureLoader.PACKAGE_WPP) && App.isOriginalPackage) {
-            disableWpp()
-        } else {
-            binding.status2.visibility = View.GONE
-        }
-        if (App.isOriginalPackage) {
-            binding.status3.visibility = View.GONE
-        }
-        checkWpp(activity)
+        binding.status3.visibility = View.GONE
+        refreshHostCards()
         binding.deviceName.text = Build.MANUFACTURER
         binding.sdk.text = Build.VERSION.SDK_INT.toString()
         binding.modelName.text = Build.DEVICE
@@ -408,6 +520,18 @@ class HomeFragment : BaseFragment() {
         binding.listBusiness.text =
             activity.resources.getStringArray(R.array.supported_versions_business).contentToString()
         updatePackageStatuses(activity)
+    }
+
+    private fun refreshHostCards() {
+        val showWpp = App.isOriginalPackage && isInstalled(FeatureLoader.PACKAGE_WPP)
+        binding.status2.visibility = if (showWpp) View.VISIBLE else View.GONE
+        if (showWpp) disableWpp()
+        // The universal flavor may receive Business replies; reveal its card on first reply.
+        // The dedicated Business flavor shows its waiting card whenever Business is installed.
+        val showBusiness = isInstalled(FeatureLoader.PACKAGE_BUSINESS) &&
+            (!App.isOriginalPackage || binding.status3.visibility == View.VISIBLE)
+        binding.status3.visibility = if (showBusiness) View.VISIBLE else View.GONE
+        if (showBusiness) disableBusiness()
     }
 
     private fun updatePackageStatuses(context: Context) {
@@ -446,9 +570,11 @@ class HomeFragment : BaseFragment() {
             return
         }
 
+        val patch = FrameworkDetector.patchSummary(context, packageName)
         val version = packageInfo.versionName
         if (version.isNullOrBlank()) {
             summary.setText(R.string.app_installed_version_unknown)
+            patch?.let { summary.append("\n$it") }
             icon.setImageResource(R.drawable.ic_round_warning_24)
             return
         }
@@ -458,6 +584,7 @@ class HomeFragment : BaseFragment() {
             if (supported) R.string.app_version_s_supported else R.string.app_version_s_unsupported,
             version
         )
+        patch?.let { summary.append("\n$it") }
         icon.setImageResource(
             if (supported) R.drawable.ic_round_check_circle_24 else R.drawable.ic_round_warning_24
         )
@@ -486,7 +613,7 @@ class HomeFragment : BaseFragment() {
 
     private fun disableBusiness() {
         binding.statusIcon3.setImageResource(R.drawable.ic_round_error_outline_24)
-        binding.statusTitle3.setText(R.string.business_is_not_running_or_has_not_been_activated_in_lsposed)
+        binding.statusTitle3.setText(R.string.wae_dev_business_waiting)
         binding.status3.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
         binding.statusSummary3.visibility = View.GONE
         binding.rebootBtn2.visibility = View.GONE
@@ -494,7 +621,7 @@ class HomeFragment : BaseFragment() {
 
     private fun disableWpp() {
         binding.statusIcon2.setImageResource(R.drawable.ic_round_error_outline_24)
-        binding.statusTitle2.setText(R.string.whatsapp_is_not_running_or_has_not_been_activated_in_lsposed)
+        binding.statusTitle2.setText(R.string.wae_dev_whatsapp_waiting)
         binding.status2.getChildAt(0).setBackgroundResource(R.drawable.gradient_error)
         binding.statusSummary1.visibility = View.GONE
         binding.rebootBtn.visibility = View.GONE
@@ -509,7 +636,7 @@ class HomeFragment : BaseFragment() {
         if (context == null) return
         binding.updateSummary.text = getString(R.string.current_version_s, BuildConfig.VERSION_NAME)
 
-        lifecycleScope.launch(Dispatchers.IO) {
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val client = OkHttpClient.Builder()
                     .connectTimeout(10, TimeUnit.SECONDS)
@@ -517,10 +644,14 @@ class HomeFragment : BaseFragment() {
                     .build()
 
                 val request = Request.Builder()
-                    .url("https://api.github.com/repos/Waenhancer-Dev/WaEnhancer/releases/latest")
+                    .url("https://api.github.com/repos/thenewgessiko/WaEnhancer/releases/latest")
                     .build()
 
                 client.newCall(request).execute().use { response ->
+                    if (response.code == 404) {
+                        updateCardState(success = true, isUpToDate = false, newVersion = null, noRelease = true)
+                        return@use
+                    }
                     if (!response.isSuccessful) {
                         updateCardState(success = false, isUpToDate = false, newVersion = null)
                         return@use
@@ -536,10 +667,7 @@ class HomeFragment : BaseFragment() {
                         return@use
                     }
 
-                    val parts = tagName.split("-")
-                    val hash = if (parts.size > 1) parts[1].trim() else ""
-                    val isNewVersion = hash.isNotEmpty() && !BuildConfig.VERSION_NAME.lowercase()
-                        .contains(hash.lowercase().trim())
+                    val isNewVersion = ReleaseVersion.isNewer(tagName, BuildConfig.VERSION_NAME)
 
                     updateCardState(
                         success = true,
@@ -558,12 +686,18 @@ class HomeFragment : BaseFragment() {
     private suspend fun updateCardState(
         success: Boolean,
         isUpToDate: Boolean,
-        newVersion: String?
+        newVersion: String?,
+        noRelease: Boolean = false
     ) {
         withContext(Dispatchers.Main) {
             if (_binding == null || !isAdded) return@withContext
 
-            if (!success) {
+            if (noRelease) {
+                binding.updateIcon.setImageResource(R.drawable.ic_round_check_circle_24)
+                binding.updateTitle.setText(R.string.wae_dev_no_release)
+                binding.updateSummary.setText(R.string.wae_dev_no_release_summary)
+                binding.updateCard.getChildAt(0).setBackgroundResource(R.drawable.gradient_success)
+            } else if (!success) {
                 binding.updateIcon.setImageResource(R.drawable.ic_round_error_outline_24)
                 binding.updateTitle.setText(R.string.update_check_failed)
                 binding.updateSummary.setText(R.string.update_check_failed_summary)
@@ -605,7 +739,27 @@ class HomeFragment : BaseFragment() {
 
         val hmaBlockMessage = getString(R.string.diag_hma_disable)
         val denylistBlockMessage = getString(R.string.diag_denylist_disable)
-        RootDiagnostics.runDiagnostics(context, { entry ->
+        val executorInfo = FrameworkDetector.executorSummary()
+        val patchInfo = listOf(FeatureLoader.PACKAGE_WPP, FeatureLoader.PACKAGE_BUSINESS)
+            .mapNotNull { pkg -> FrameworkDetector.patchSummary(context, pkg)?.let { "$pkg: $it" } }
+        val isLspatch = executorInfo?.contains("LSPatch", ignoreCase = true) == true || patchInfo.isNotEmpty()
+        if (isLspatch) {
+            queue.add(RootDiagnostics.LogEntry(getString(R.string.wae_dev_diag_lspatch)))
+            queue.add(RootDiagnostics.LogEntry(executorInfo ?: getString(R.string.wae_dev_framework_disconnected)))
+            patchInfo.forEach { queue.add(RootDiagnostics.LogEntry(it)) }
+            queue.add(RootDiagnostics.LogEntry(RemotePreferencesSync.diagnosticSummary()))
+            val now = android.os.SystemClock.elapsedRealtime()
+            integratedTargets.forEach { pkg ->
+                val reply = runtimeReplies[pkg]?.takeIf { now - it.receivedAt <= 12_000L }
+                val message = if (reply == null) {
+                    "$pkg: ${getString(R.string.wae_dev_integrated_waiting)}"
+                } else {
+                    "$pkg: ${reply.version}" + (reply.framework?.let { " | $it" } ?: "")
+                }
+                queue.add(RootDiagnostics.LogEntry(message))
+            }
+            finished.set(true)
+        } else RootDiagnostics.runDiagnostics(context, { entry ->
             if (!isAdded) return@runDiagnostics
             queue.add(entry)
             if (entry.message == hmaBlockMessage) {
@@ -717,6 +871,8 @@ class HomeFragment : BaseFragment() {
     }
 
     override fun onDestroyView() {
+        stopIntegratedProbe()
+        unregisterStatusReceiver()
         super.onDestroyView()
         _binding = null
     }

@@ -4,7 +4,7 @@
 <div align="center">
   <p><strong>WaEnhancer is an Xposed module that enhances your WhatsApp experience.</strong></p>
   <p><strong>Warning:</strong> This module is intended for educational purposes only, you may have problems with your WhatsApp account, risk of banning! Use it at your own risk.</p>
-  <p>Please note that this project is currently in development, so bugs and crashes may occur. If you encounter any issues report them in our group or create an <a href="https://github.com/Waenhancer-Dev/WaEnhancer/issues">issue</a> here.</p>
+  <p>Please note that this project is currently in development, so bugs and crashes may occur. If you encounter any issues report them in our group or create an <a href="https://github.com/thenewgessiko/WaEnhancer/issues">issue</a> here.</p>
 </div>
 
 ---
@@ -155,19 +155,11 @@ All modifications are made dynamically in the memory of the user's own device th
 </details>
 
 ## Installation
-1. Ensure that your device is rooted.
-2. Install one of these Xposed frameworks on your device:
-   * [Vector](https://github.com/JingMatrix/Vector/releases) (open source)
-   * [LSPosed IT](https://lsposed.org/) (closed source)
-3. Download the WaEnhancer from the [Actions](https://github.com/Waenhancer-Dev/WaEnhancer/actions) section.
-4. Install the WaEnhancer APK.
-5. Enable the WaEnhancer module in the Vector or LSPosed manager.
 
-## Support
-If you encounter any issues or have questions about WaEnhancer, please [Visit Telegram](https://t.me/waenhancer).
+See the [fork README](../README.md) for installation and support.
 
 ## License & Copyright Warning
-This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** - see the [LICENSE](../LICENSE) file for details.
 
 **Important Notice for Forks and Derivative Works:**
 This is a strong copyleft open-source license. Any derivative works, forks, or software compiled together with this codebase (including via Git submodules) **must** also be open-source and distributed under the exact same GPL-3.0 license terms. Attempting to use this code to create proprietary, closed-source, or commercialized modifications without releasing the full source code is a direct violation of copyright and the GPL-3.0 terms.

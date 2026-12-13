@@ -662,4 +662,14 @@
     <string name="receipt_time_ago">%s fa</string>
     <string name="download_cover_photo_question">Scaricare la foto di copertina?</string>
     <string name="cover_photo_original_unavailable">Originale non disponibile, viene salvata l\'immagine mostrata</string>
+    <string name="wae_dev_no_release">Nessuna release ufficiale del fork</string>
+    <string name="wae_dev_no_release_summary">Build di sviluppo. Apri GitHub per vedere le release pubblicate.</string>
+    <string name="wae_dev_whatsapp_waiting">WhatsApp non è in esecuzione o il modulo non ha risposto</string>
+    <string name="wae_dev_business_waiting">WhatsApp Business non è in esecuzione o il modulo non ha risposto</string>
+    <string name="wae_dev_framework_disconnected">Servizio del framework non connesso</string>
+    <string name="wae_dev_diag_lspatch">LSPatch rilevato. Diagnostica non-root; controlli riservati al root saltati.</string>
+    <string name="wae_dev_integrated_confirmed">LSPatch - Integrated Mode. Risposta dal modulo in esecuzione ricevuta.</string>
+    <string name="wae_dev_integrated_waiting">Modulo integrato non confermato</string>
+    <string name="wae_dev_integrated_waiting_summary">Apri WhatsApp patchato con la versione attuale del modulo integrata.</string>
+    <string name="wae_dev_integrated_mismatch">Versione del modulo integrato differente</string>
 </resources>
