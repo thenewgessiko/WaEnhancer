@@ -6,6 +6,12 @@
 
 An independent fork of WaEnhancer focused on Root and No-Root compatibility, preserving the original interface and feature implementation.
 
+## Version 1.7.1
+
+Based on [upstream 1.7.1-63808526](https://github.com/Waenhancer-Dev/WaEnhancer/tree/1.7.1-63808526) with support for WhatsApp 2.26.49.93. See the [changelog](changelog.txt).
+
+DEV01 passed launch and settings checks on WhatsApp and WhatsApp Business. The framework matrix below includes earlier tests.
+
 ## Compatibility
 
 | Framework | WhatsApp | WhatsApp Business |
