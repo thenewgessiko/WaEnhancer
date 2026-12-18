@@ -41,7 +41,7 @@ android {
         //noinspection OldTargetApi
         targetSdk = 34
         versionCode = 171
-        versionName = "1.7.1 ($gitHash)"
+        versionName = "1.7.1-dev.1 ($gitHash)"
         multiDexEnabled = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

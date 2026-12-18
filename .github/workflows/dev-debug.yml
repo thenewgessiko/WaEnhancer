@@ -23,6 +23,6 @@ jobs:
           ./gradlew :app:assembleWhatsappDebug :app:assembleBusinessDebug
       - uses: actions/upload-artifact@v7
         with:
-          name: WaEnhancer-DEV05-debug
+          name: WaEnhancer-1.7.1-DEV01-debug
           path: app/build/outputs/apk/**/debug/*.apk
           if-no-files-found: error
