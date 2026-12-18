@@ -1,11 +1,11 @@
 [NEW]
-* Added support for WhatsApp 2.26.48
-* New "Clickable ticks" option: tap the ticks of a sent message to see how long ago it was delivered, read and played. In groups it also shows how many members already did
-* Contacts' cover photos can now be downloaded, from the download button on the full screen cover photo or by tapping the cover on the contact info screen. Business covers are saved in their original quality
+* Added support for WhatsApp 2.26.49.93
+
+[IMPROVED]
+* The Chats and Groups tab badges now count the same unread chats WhatsApp counts, so channels, status and hidden chats no longer raise them and chats marked as unread are counted
+* WhatsApp uses less memory over time: closed chats and screens are no longer kept in memory, and caches that grew for the whole session are now cleared
+* WhatsApp starts faster after an update, since several hook lookups now need a single search
 
 [FIXED]
-* Fixed the status menu, Seen Tick and anti-revoke not finding the status message on WhatsApp 2.26.48
-* Fixed the online status in the contact list not loading on WhatsApp 2.26.48
-* Fixed locked chats' missed calls showing in the missed call notification on WhatsApp 2.26.48
-* Fixed locked chats not being detected on newer WhatsApp versions
-* Fixed custom colors not turning off WhatsApp's own app themes on WhatsApp 2.26.48
+* Fixed the Home tabs failing to load with "Separate groups" on WhatsApp 2.26.49.93
+* Fixed WaEnhancer crashing when the screen was closed or rotated while backing up or restoring stickers
